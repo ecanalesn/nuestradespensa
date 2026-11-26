@@ -1,9 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ArrowLeft, BarChart3, Search, TrendingDown } from 'lucide-react';
-import { useStore } from '../lib/store';
-import { buildPriceIndex, byName, cheapest, matchesSearch, superColor, superName, superStats } from '../lib/logic';
-import { eur, fmtDate, monthKey, monthLabel, monthShort, todayIso } from '../lib/format';
+import { useHousehold, useStore } from '../lib/store';
+import {
+  buildPriceIndex,
+  byName,
+  cheapest,
+  cycleStartOf,
+  isStale,
+  matchesSearch,
+  savingsFor,
+  superColor,
+  superName,
+  superStats,
+} from '../lib/logic';
+import { cycleKey, cycleRangeLabel, eur, fmtDate, lastCycles, monthLabel, monthShort } from '../lib/format';
 import { useUI } from './Main';
 import { Empty, Thumb, cardCls, inputCls } from './ui';
 
@@ -51,29 +62,35 @@ function Spending() {
   const products = useStore((s) => s.data.products);
   const families = useStore((s) => s.data.families);
   const supers = useStore((s) => s.data.supermarkets);
+  const start = cycleStartOf(useHousehold());
 
-  const months = useMemo(() => {
-    const now = todayIso();
-    const res: string[] = [];
-    const [y, m] = now.split('-').map(Number);
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(y, m - 1 - i, 1);
-      res.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-    }
-    return res;
-  }, []);
+  const months = useMemo(() => lastCycles(12, start), [start]);
   const [month, setMonth] = useState(months[months.length - 1]);
+  useEffect(() => setMonth(months[months.length - 1]), [months]);
 
   const byMonth = useMemo(() => {
     const m = new Map<string, number>();
-    for (const r of receipts) m.set(monthKey(r.purchased_at), (m.get(monthKey(r.purchased_at)) ?? 0) + r.total);
+    for (const r of receipts) {
+      const k = cycleKey(r.purchased_at, start);
+      m.set(k, (m.get(k) ?? 0) + r.total);
+    }
     return months.map((k) => ({ key: k, label: monthShort(k), total: Math.round((m.get(k) ?? 0) * 100) / 100 }));
-  }, [receipts, months]);
+  }, [receipts, months, start]);
 
-  const monthReceipts = receipts.filter((r) => monthKey(r.purchased_at) === month);
+  const monthReceipts = useMemo(() => receipts.filter((r) => cycleKey(r.purchased_at, start) === month), [receipts, month, start]);
   const monthTotal = monthReceipts.reduce((s, r) => s + r.total, 0);
   const prevKey = months[months.indexOf(month) - 1];
   const prevTotal = byMonth.find((x) => x.key === prevKey)?.total ?? 0;
+
+  const index = useMemo(() => buildPriceIndex(receipts, lines), [receipts, lines]);
+  const savings = useMemo(() => {
+    const ids = new Set(monthReceipts.map((r) => r.id));
+    return savingsFor(
+      lines.filter((l) => ids.has(l.receipt_id)),
+      receipts,
+      index,
+    );
+  }, [monthReceipts, lines, receipts, index]);
 
   const bySuper = useMemo(() => {
     const m = new Map<string, number>();
@@ -127,7 +144,7 @@ function Spending() {
       </section>
 
       <section className={`${cardCls} p-4`}>
-        <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <select className={`${inputCls} w-auto py-1.5 font-bold`} value={month} onChange={(e) => setMonth(e.target.value)}>
             {[...months].reverse().map((k) => (
               <option key={k} value={k}>
@@ -135,6 +152,7 @@ function Spending() {
               </option>
             ))}
           </select>
+          <span className="text-sm text-zinc-500">{cycleRangeLabel(month, start)}</span>
         </div>
         <p className="text-3xl font-extrabold tabular-nums">{eur(monthTotal)}</p>
         <p className="text-sm text-zinc-500">
@@ -144,7 +162,7 @@ function Spending() {
               {' · '}
               <span className={monthTotal > prevTotal ? 'text-amber-600' : 'text-emerald-700 dark:text-emerald-400'}>
                 {monthTotal > prevTotal ? '+' : ''}
-                {Math.round(((monthTotal - prevTotal) / prevTotal) * 100)}% que el mes anterior
+                {Math.round(((monthTotal - prevTotal) / prevTotal) * 100)}% que el ciclo anterior
               </span>
             </>
           )}
@@ -152,7 +170,72 @@ function Spending() {
         <Breakdown title="Por supermercado" rows={bySuper} />
         <Breakdown title="Por familia" rows={byFamily} />
       </section>
+
+      <SavingsCard label={monthLabel(month)} savings={savings} hasReceipts={monthReceipts.length > 0} />
     </>
+  );
+}
+
+function SavingsCard({
+  label,
+  savings,
+  hasReceipts,
+}: {
+  label: string;
+  savings: ReturnType<typeof savingsFor>;
+  hasReceipts: boolean;
+}) {
+  const products = useStore((s) => s.data.products);
+  const supers = useStore((s) => s.data.supermarkets);
+  const [all, setAll] = useState(false);
+  if (!hasReceipts) return null;
+  const shown = all ? savings.items : savings.items.slice(0, 6);
+
+  return (
+    <section className={`${cardCls} p-4`}>
+      <h2 className="flex items-center gap-2 font-bold">
+        <TrendingDown size={18} className="text-emerald-700 dark:text-emerald-400" /> Dónde os habría salido más barato
+      </h2>
+      {!savings.compared ? (
+        <p className="mt-2 text-sm text-zinc-500">
+          Aún no hay precios de otros supermercados para comparar lo comprado en {label.toLowerCase()}. Se completa a medida que importáis
+          tickets de distintos súper.
+        </p>
+      ) : !savings.items.length ? (
+        <p className="mt-2 text-sm text-emerald-800 dark:text-emerald-300">
+          En {label.toLowerCase()} comprasteis cada cosa en su súper más barato. 👏
+        </p>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-zinc-500">
+            Comprando estos productos en su súper más barato, en {label.toLowerCase()} habríais ahorrado
+          </p>
+          <p className="text-2xl font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">{eur(savings.total)}</p>
+          <ul className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
+            {shown.map((s) => {
+              const p = products.find((x) => x.id === s.productId);
+              return (
+                <li key={s.productId} className="flex items-center justify-between gap-3 py-2">
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{p?.name ?? 'Producto borrado'}</span>
+                    <span className="block text-xs text-zinc-500">
+                      {eur(s.bestPrice)} en <strong style={{ color: superColor(supers, s.bestSuper) }}>{superName(supers, s.bestSuper)}</strong> · pagasteis{' '}
+                      {eur(s.paid)} en {superName(supers, s.paidSuper)}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-bold text-emerald-700 tabular-nums dark:text-emerald-400">−{eur(s.saving)}</span>
+                </li>
+              );
+            })}
+          </ul>
+          {savings.items.length > 6 && (
+            <button onClick={() => setAll(!all)} className="mt-2 text-sm font-semibold text-emerald-800 dark:text-emerald-400">
+              {all ? 'Ver menos' : `Ver los ${savings.items.length}`}
+            </button>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -269,6 +352,7 @@ function ProductPrices({
   const supers = useStore((s) => s.data.supermarkets);
   const points = index.get(productId) ?? [];
   const stats = superStats(points);
+  const best = cheapest(points);
   const superIds = [...new Set(points.map((p) => p.supermarketId ?? 'none'))];
 
   const chartData = useMemo(() => {
@@ -343,8 +427,19 @@ function ProductPrices({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                {stats.map((s, i) => (
-                  <tr key={s.supermarketId ?? 'none'} className={i === 0 && stats.length > 1 ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : ''}>
+                {stats.map((s) => {
+                  const stale = isStale(s, stats);
+                  return (
+                  <tr
+                    key={s.supermarketId ?? 'none'}
+                    className={
+                      best && s.supermarketId === best.supermarketId
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                        : stale
+                          ? 'text-zinc-400'
+                          : ''
+                    }
+                  >
                     <td className="px-4 py-2.5">
                       <span className="flex items-center gap-2 font-medium">
                         <span className="h-2.5 w-2.5 rounded-full" style={{ background: superColor(supers, s.supermarketId) }} />
@@ -352,19 +447,21 @@ function ProductPrices({
                       </span>
                       <span className="text-xs text-zinc-500">
                         {s.count} {s.count === 1 ? 'compra' : 'compras'} · {fmtDate(s.lastDate)}
+                        {stale && ' · precio antiguo, no se compara'}
                       </span>
                     </td>
                     <td className="px-2 py-2.5 text-right font-bold tabular-nums">{eur(s.last)}</td>
                     <td className="px-2 py-2.5 text-right tabular-nums">{eur(s.avg)}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{eur(s.min)}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
-            {stats.length > 1 && (
+            {best && (
               <p className="px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
                 <TrendingDown size={15} className="mr-1 inline" />
-                Te sale más barato en <strong>{superName(supers, stats[0].supermarketId)}</strong>.
+                Te sale más barato en <strong>{superName(supers, best.supermarketId)}</strong>.
               </p>
             )}
           </section>

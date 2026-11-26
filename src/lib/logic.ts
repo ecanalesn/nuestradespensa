@@ -1,5 +1,5 @@
 import type { Family, Product, Receipt, ReceiptLine, Supermarket } from './types';
-import { normalize } from './format';
+import { daysBetween, normalize } from './format';
 
 // ---------- lista de la compra ----------
 
@@ -99,16 +99,89 @@ export function superStats(points: PricePoint[] | undefined): SuperStat[] {
     .sort((a, b) => a.last - b.last);
 }
 
-/** Supermercado donde el último precio pagado es más bajo (solo si hay 2 o más para comparar) */
+/** Días a partir de los cuales un precio se considera antiguo frente al más reciente del producto */
+export const STALE_DAYS = 90;
+
+/** true si el último precio de ese súper es muy antiguo comparado con la compra más reciente del producto */
+export function isStale(stat: SuperStat, all: SuperStat[]) {
+  const newest = all.reduce((m, s) => (s.lastDate > m ? s.lastDate : m), '');
+  return daysBetween(newest, stat.lastDate) > STALE_DAYS;
+}
+
+/** Supermercado donde el último precio pagado es más bajo (solo si hay 2 o más recientes para comparar) */
 export function cheapest(points: PricePoint[] | undefined) {
-  const stats = superStats(points).filter((s) => s.supermarketId);
+  const all = superStats(points).filter((s) => s.supermarketId);
+  const stats = all.filter((s) => !isStale(s, all));
   if (stats.length < 2) return null;
   const best = stats[0];
   const other = stats[1];
   return { supermarketId: best.supermarketId!, price: best.last, saving: other.last - best.last };
 }
 
-export const superName = (supers: Supermarket[], id: string | null) =>
+export interface Saving {
+  productId: string;
+  paid: number; // precio unitario pagado (el más alto del ciclo)
+  paidSuper: string | null;
+  bestSuper: string;
+  bestPrice: number;
+  saving: number; // ahorro total en el ciclo
+}
+
+/**
+ * Para cada línea, el precio más bajo en OTRO supermercado con una compra cercana en el tiempo
+ * (±STALE_DAYS días). Devuelve lo que se podría haber ahorrado, agrupado por producto.
+ */
+export function savingsFor(
+  lines: ReceiptLine[],
+  receipts: Receipt[],
+  index: Map<string, PricePoint[]>,
+): { items: Saving[]; total: number; compared: number } {
+  const rById = new Map(receipts.map((r) => [r.id, r]));
+  const byProduct = new Map<string, Saving>();
+  let compared = 0;
+  for (const l of lines) {
+    if (!l.product_id || l.unit_price <= 0 || l.quantity <= 0) continue;
+    const r = rById.get(l.receipt_id);
+    if (!r) continue;
+    // último precio de cada otro súper dentro de la ventana de tiempo
+    const others = new Map<string, PricePoint>();
+    for (const p of index.get(l.product_id) ?? []) {
+      if (!p.supermarketId || p.supermarketId === r.supermarket_id) continue;
+      if (Math.abs(daysBetween(p.date, r.purchased_at)) > STALE_DAYS) continue;
+      const prev = others.get(p.supermarketId);
+      if (!prev || Math.abs(daysBetween(p.date, r.purchased_at)) < Math.abs(daysBetween(prev.date, r.purchased_at)))
+        others.set(p.supermarketId, p);
+    }
+    if (!others.size) continue;
+    compared++;
+    const best = [...others.values()].sort((a, b) => a.unit - b.unit)[0];
+    const diff = l.unit_price - best.unit;
+    if (diff < 0.005) continue;
+    const s = diff * l.quantity;
+    const cur = byProduct.get(l.product_id);
+    if (cur) {
+      cur.saving += s;
+      if (l.unit_price > cur.paid) Object.assign(cur, { paid: l.unit_price, paidSuper: r.supermarket_id });
+      if (best.unit < cur.bestPrice) Object.assign(cur, { bestPrice: best.unit, bestSuper: best.supermarketId! });
+    } else {
+      byProduct.set(l.product_id, {
+        productId: l.product_id,
+        paid: l.unit_price,
+        paidSuper: r.supermarket_id,
+        bestSuper: best.supermarketId!,
+        bestPrice: best.unit,
+        saving: s,
+      });
+    }
+  }
+  const items = [...byProduct.values()].sort((a, b) => b.saving - a.saving);
+  return { items, total: items.reduce((t, x) => t + x.saving, 0), compared };
+}
+
+export const DEFAULT_CYCLE_START = 26;
+export const cycleStartOf = (h: { cycle_start_day?: number } | undefined) => h?.cycle_start_day ?? DEFAULT_CYCLE_START;
+
+export const superName =(supers: Supermarket[], id: string | null) =>
   supers.find((s) => s.id === id)?.name ?? 'Sin supermercado';
 export const superColor = (supers: Supermarket[], id: string | null) =>
   supers.find((s) => s.id === id)?.color ?? '#a1a1aa';

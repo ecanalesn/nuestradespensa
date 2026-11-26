@@ -13,6 +13,10 @@ create table if not exists public.households (
   created_at timestamptz not null default now()
 );
 
+-- día del mes en que empieza el ciclo de compra (26 = del 26 al 25 del mes siguiente)
+alter table public.households add column if not exists cycle_start_day smallint not null default 26
+  check (cycle_start_day between 1 and 28);
+
 create table if not exists public.household_members (
   household_id uuid not null references public.households(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,

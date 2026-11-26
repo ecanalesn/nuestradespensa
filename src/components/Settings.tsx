@@ -4,7 +4,7 @@ import { db, syncNow, useHousehold, useStore } from '../lib/store';
 import { supabase } from '../lib/supabase';
 import type { Family, Supermarket } from '../lib/types';
 import { ALLERGENS } from '../lib/allergens';
-import { bySort } from '../lib/logic';
+import { bySort, cycleStartOf } from '../lib/logic';
 import { uuid } from '../lib/format';
 import { getTheme, setTheme, type ThemeMode } from '../lib/theme';
 import { useUI } from './Main';
@@ -90,6 +90,24 @@ export function Settings() {
               />
             </label>
           )}
+        </div>
+      </Section>
+
+      <Section title="Ciclo de compra" subtitle="El gasto se agrupa por ciclos. Con el día 26, lo comprado del 26 de octubre al 25 de noviembre cuenta como «Noviembre».">
+        <div className="flex items-center gap-3 p-4">
+          <span className="text-[15px]">Empieza el día</span>
+          <select
+            className={`${inputCls} w-24`}
+            value={cycleStartOf(household)}
+            onChange={(e) => db.update('households', household.id, { cycle_start_day: Number(e.target.value) })}
+          >
+            {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+          <span className="text-sm text-zinc-500">{cycleStartOf(household) === 1 ? '(mes natural)' : `al ${cycleStartOf(household) - 1} del mes siguiente`}</span>
         </div>
       </Section>
 

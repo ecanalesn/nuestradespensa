@@ -3,6 +3,8 @@ export interface Household {
   name: string;
   join_code: string;
   avoid_allergens: string[];
+  /** día del mes en que empieza el ciclo de compra (1 = mes natural) */
+  cycle_start_day?: number;
   created_at?: string;
 }
 

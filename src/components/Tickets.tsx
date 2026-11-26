@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Bot, Camera, ChevronDown, ClipboardPaste, Copy, ReceiptEuro, PencilLine, Trash2 } from 'lucide-react';
-import { db, getState, useStore } from '../lib/store';
+import { db, getState, useHousehold, useStore } from '../lib/store';
 import type { Receipt, ReceiptSource } from '../lib/types';
 import {
   CLAUDE_INSTRUCTIONS,
@@ -13,8 +13,8 @@ import {
   type Draft,
   type ParsedReceipt,
 } from '../lib/receipt';
-import { superColor, superName } from '../lib/logic';
-import { eur, fmtDate, monthKey, num, todayIso } from '../lib/format';
+import { cycleStartOf, superColor, superName } from '../lib/logic';
+import { cycleKey, eur, fmtDate, num, todayIso } from '../lib/format';
 import { LAST_FINISH_KEY } from './ShoppingList';
 import { TicketReview } from './TicketReview';
 import { Button, Empty, Sheet, cardCls, inputCls, toast } from './ui';
@@ -44,7 +44,8 @@ export function Tickets() {
     () => [...receipts].sort((a, b) => b.purchased_at.localeCompare(a.purchased_at) || (b.created_at ?? '').localeCompare(a.created_at ?? '')),
     [receipts],
   );
-  const thisMonth = receipts.filter((r) => monthKey(r.purchased_at) === monthKey(todayIso())).length;
+  const start = cycleStartOf(useHousehold());
+  const thisMonth = receipts.filter((r) => cycleKey(r.purchased_at, start) === cycleKey(todayIso(), start)).length;
 
   const open = (parsed: ParsedReceipt, source: ReceiptSource) => {
     const restock = restockDefault();
@@ -199,7 +200,7 @@ export function Tickets() {
         <div className="mb-2 flex items-baseline justify-between px-1">
           <h2 className="text-lg font-bold">Historial</h2>
           <span className="text-sm text-zinc-500">
-            {thisMonth} {thisMonth === 1 ? 'ticket' : 'tickets'} este mes
+            {thisMonth} {thisMonth === 1 ? 'ticket' : 'tickets'} en este ciclo
           </span>
         </div>
         {!sorted.length ? (

@@ -20,6 +20,50 @@ export const monthLabel = (key: string) => {
 };
 export const monthShort = (key: string) => monthShortFmt.format(parseIsoDate(key + '-01')).replace('.', '');
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const shortDayFmt = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' });
+const toIso = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/**
+ * Ciclo de compra. Con inicio el día 26, lo comprado del 26 de octubre al 25 de noviembre
+ * es el ciclo «2026-11» (la compra de noviembre). Con inicio el día 1 es el mes natural.
+ */
+export function cycleKey(iso: string, startDay: number) {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  if (startDay > 1 && d >= startDay) {
+    const next = new Date(y, m, 1);
+    return `${next.getFullYear()}-${pad2(next.getMonth() + 1)}`;
+  }
+  return `${y}-${pad2(m)}`;
+}
+
+export function cycleRange(key: string, startDay: number) {
+  const [y, m] = key.split('-').map(Number);
+  if (startDay <= 1) return { from: toIso(new Date(y, m - 1, 1)), to: toIso(new Date(y, m, 0)) };
+  return { from: toIso(new Date(y, m - 2, startDay)), to: toIso(new Date(y, m - 1, startDay - 1)) };
+}
+
+export function cycleRangeLabel(key: string, startDay: number) {
+  const { from, to } = cycleRange(key, startDay);
+  const f = (iso: string) => shortDayFmt.format(parseIsoDate(iso)).replace('.', '');
+  return `${f(from)} – ${f(to)}`;
+}
+
+/** Las últimas n claves de ciclo, de la más antigua a la actual */
+export function lastCycles(n: number, startDay: number) {
+  const current = cycleKey(todayIso(), startDay);
+  const [y, m] = current.split('-').map(Number);
+  const res: string[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(y, m - 1 - i, 1);
+    res.push(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`);
+  }
+  return res;
+}
+
+export const daysBetween = (a: string, b: string) =>
+  Math.round((parseIsoDate(a).getTime() - parseIsoDate(b).getTime()) / 86400000);
+
 export function todayIso() {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
