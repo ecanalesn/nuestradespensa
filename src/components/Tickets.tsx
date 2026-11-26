@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Bot, Camera, ChevronDown, ClipboardPaste, Copy, Euro, PencilLine, Trash2 } from 'lucide-react';
+import { Bot, Camera, ChevronDown, ClipboardPaste, Copy, ReceiptEuro, PencilLine, Trash2 } from 'lucide-react';
 import { db, getState, useStore } from '../lib/store';
 import type { Receipt, ReceiptSource } from '../lib/types';
 import {
@@ -204,7 +204,7 @@ export function Tickets() {
         </div>
         {!sorted.length ? (
           <div className={cardCls}>
-            <Empty icon={<Euro size={40} />} title="Aún no hay tickets">
+            <Empty icon={<ReceiptEuro size={40} />} title="Aún no hay tickets">
               Con cada ticket se guardan los precios para ver el historial y dónde es más barato.
             </Empty>
           </div>

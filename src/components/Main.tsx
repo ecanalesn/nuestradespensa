@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { BarChart3, CloudOff, Euro, ListChecks, Package, RefreshCw, ScanBarcode, Settings as SettingsIcon } from 'lucide-react';
+import { BarChart3, CloudOff, ReceiptEuro, ListChecks, Package, RefreshCw, ScanBarcode, Settings as SettingsIcon } from 'lucide-react';
 import { getState, startStore, stopStore, useStore, db } from '../lib/store';
 import type { Product } from '../lib/types';
 import { needsBuying } from '../lib/logic';
@@ -265,7 +265,7 @@ function BottomNav({ tab, setTab, onScan }: { tab: Tab; setTab: (t: Tab) => void
             <ScanBarcode size={28} />
           </button>
         </div>
-        {item('tickets', 'Tickets', Euro)}
+        {item('tickets', 'Tickets', ReceiptEuro)}
         {item('stats', 'Gasto', BarChart3)}
       </div>
     </nav>
