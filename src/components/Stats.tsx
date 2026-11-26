@@ -26,7 +26,7 @@ export function Stats() {
   if (!receipts.length) {
     return (
       <Empty icon={<BarChart3 size={44} />} title="Todavía no hay datos">
-        <p>Importa tus tickets y aquí verás el gasto de la casa, el historial de precios y dónde te sale más barato cada cosa.</p>
+        <p>Importa tus tickets y aquí verás el gasto de la casa, el historial de precios y dónde te sale más barato cada producto.</p>
       </Empty>
     );
   }
@@ -203,7 +203,7 @@ function SavingsCard({
         </p>
       ) : !savings.items.length ? (
         <p className="mt-2 text-sm text-emerald-800 dark:text-emerald-300">
-          En {label.toLowerCase()} comprasteis cada cosa en su súper más barato. 👏
+          En {label.toLowerCase()} comprasteis cada producto en su súper más barato. 👏
         </p>
       ) : (
         <>
