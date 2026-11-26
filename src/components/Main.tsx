@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { BarChart3, CloudOff, ListChecks, Package, Receipt, RefreshCw, ScanBarcode, Settings as SettingsIcon } from 'lucide-react';
+import { BarChart3, CloudOff, Euro, ListChecks, Package, RefreshCw, ScanBarcode, Settings as SettingsIcon } from 'lucide-react';
 import { getState, startStore, stopStore, useStore, db } from '../lib/store';
 import type { Product } from '../lib/types';
 import { needsBuying } from '../lib/logic';
-import { lookupBarcode, guessFamily } from '../lib/openfoodfacts';
+import { lookupBarcode, guessFamily, type OffProduct } from '../lib/openfoodfacts';
+import { LinkBarcodeSheet } from './LinkBarcodeSheet';
 import { Pantry } from './Pantry';
 import { ShoppingList } from './ShoppingList';
 import { Tickets } from './Tickets';
@@ -47,6 +48,7 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session;
   const [form, setForm] = useState<{ initial: Partial<Product>; addToCart?: boolean } | null>(null);
   const [scanned, setScanned] = useState<Product | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
+  const [pending, setPending] = useState<{ code: string; mode: ScanMode; off: OffProduct | null } | null>(null);
   const [statsProduct, setStatsProduct] = useState<string | null>(null);
 
   const loaded = useStore((s) => s.loaded);
@@ -68,7 +70,7 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session;
 
   async function handleCode(code: string, mode: ScanMode) {
     setScanMode(null);
-    const { products, families } = getState().data;
+    const { products } = getState().data;
     const p = products.find((x) => x.barcode === code);
     if (p) {
       if (mode === 'shop') {
@@ -80,6 +82,13 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session;
     setLookingUp(true);
     const off = navigator.onLine ? await lookupBarcode(code) : null;
     setLookingUp(false);
+    // si hay productos sin código (creados desde tickets o a mano), se pregunta si es uno de ellos
+    if (products.some((x) => !x.barcode)) setPending({ code, mode, off });
+    else createFromCode(code, mode, off);
+  }
+
+  function createFromCode(code: string, mode: ScanMode, off: OffProduct | null) {
+    setPending(null);
     if (!off) toast(navigator.onLine ? 'Producto no encontrado: rellénalo a mano' : 'Sin conexión: rellénalo a mano');
     setForm({
       initial: {
@@ -87,11 +96,28 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session;
         name: off?.name ?? '',
         image_url: off?.image_url ?? null,
         allergens: off?.allergens ?? [],
-        family_id: off ? guessFamily(off.categories, families) : null,
+        family_id: off ? guessFamily(off.categories, getState().data.families) : null,
         stock: mode === 'shop' ? 0 : 1,
       },
       addToCart: mode === 'shop',
     });
+  }
+
+  function linkCode(p: Product, code: string, mode: ScanMode, off: OffProduct | null) {
+    setPending(null);
+    const patch: Partial<Product> = { barcode: code };
+    if (!p.image_url && off?.image_url) patch.image_url = off.image_url;
+    if (!p.allergens.length && off?.allergens.length) patch.allergens = off.allergens;
+    if (mode === 'shop') {
+      patch.in_cart = true;
+      if (!needsBuying(p)) patch.on_list = true;
+      db.updateProduct(p.id, patch);
+      toast(`${p.name}: código guardado y al carro`);
+    } else {
+      db.updateProduct(p.id, patch);
+      toast('Código guardado');
+      setScanned({ ...p, ...patch });
+    }
   }
 
   const ui = useMemo<UI>(
@@ -172,6 +198,15 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session;
           setScanMode('pantry');
         }}
       />
+      {pending && (
+        <LinkBarcodeSheet
+          code={pending.code}
+          off={pending.off}
+          onLink={(p) => linkCode(p, pending.code, pending.mode, pending.off)}
+          onCreate={() => createFromCode(pending.code, pending.mode, pending.off)}
+          onClose={() => setPending(null)}
+        />
+      )}
       {form && <ProductForm initial={form.initial} addToCart={form.addToCart} onClose={() => setForm(null)} />}
     </UICtx.Provider>
   );
@@ -230,7 +265,7 @@ function BottomNav({ tab, setTab, onScan }: { tab: Tab; setTab: (t: Tab) => void
             <ScanBarcode size={28} />
           </button>
         </div>
-        {item('tickets', 'Tickets', Receipt)}
+        {item('tickets', 'Tickets', Euro)}
         {item('stats', 'Gasto', BarChart3)}
       </div>
     </nav>

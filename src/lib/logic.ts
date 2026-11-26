@@ -25,6 +25,16 @@ export function groupByFamily<T extends { family_id: string | null }>(items: T[]
   return [...groups, none].filter((g) => g.items.length);
 }
 
+/** Parecido entre dos nombres (0 a 1), tolerante a abreviaturas de ticket */
+export function nameScore(a: string, b: string) {
+  const ta = normalize(a).split(' ').filter((t) => t.length >= 3 && !/^\d/.test(t));
+  const tb = normalize(b).split(' ').filter((t) => t.length >= 3 && !/^\d/.test(t));
+  if (!ta.length || !tb.length) return 0;
+  let hits = 0;
+  for (const t of ta) if (tb.some((x) => x.startsWith(t) || t.startsWith(x))) hits++;
+  return hits / Math.min(ta.length, tb.length);
+}
+
 export function matchesSearch(name: string, q: string) {
   const nq = normalize(q);
   if (!nq) return true;
