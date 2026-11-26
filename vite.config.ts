@@ -12,7 +12,7 @@ export default defineConfig({
       includeAssets: ['icon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
         name: 'NuestraDespensa',
-        short_name: 'NuestraDespensa',
+        short_name: 'Despensa',
         description: 'Despensa y lista de la compra compartida',
         lang: 'es',
         start_url: '/',
