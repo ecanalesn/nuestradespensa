@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Bot, Camera, ChevronDown, ClipboardPaste, Copy, ReceiptEuro, PencilLine, Trash2 } from 'lucide-react';
 import { db, getState, useHousehold, useStore } from '../lib/store';
-import type { Receipt, ReceiptSource } from '../lib/types';
+import type { Receipt, ReceiptLine, ReceiptSource } from '../lib/types';
 import {
   CLAUDE_INSTRUCTIONS,
   buildDraft,
@@ -13,8 +13,8 @@ import {
   type Draft,
   type ParsedReceipt,
 } from '../lib/receipt';
-import { cycleStartOf, superColor, superName } from '../lib/logic';
-import { cycleKey, eur, fmtDate, num, todayIso } from '../lib/format';
+import { cycleStartOf, detectPack, linePack, superColor, superName } from '../lib/logic';
+import { cycleKey, eur, fmtDate, num, todayIso, toNumber } from '../lib/format';
 import { LAST_FINISH_KEY } from './ShoppingList';
 import { TicketReview } from './TicketReview';
 import { Button, Empty, Sheet, cardCls, inputCls, toast } from './ui';
@@ -257,6 +257,15 @@ function ReceiptDetail({ receipt, onClose }: { receipt: Receipt; onClose: () => 
     onClose();
   }
 
+  function editPack(l: ReceiptLine) {
+    const v = prompt(`¿Cuántas unidades trae cada envase de «${l.description}»? (pack de 3 = 3)`, String(linePack(l)));
+    if (v == null) return;
+    const n = Math.round(toNumber(v, 0));
+    if (n <= 0) return toast('Pon un número de unidades');
+    db.update('receipt_lines', l.id, { pack_units: n === detectPack(l.description) ? null : n });
+    toast(n > 1 ? `Envase de ${n} unidades` : 'Envase de 1 unidad');
+  }
+
   return (
     <Sheet
       open
@@ -271,6 +280,7 @@ function ReceiptDetail({ receipt, onClose }: { receipt: Receipt; onClose: () => 
       <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
         {lines.map((l) => {
           const p = products.find((x) => x.id === l.product_id);
+          const pack = linePack(l);
           return (
             <li key={l.id} className="flex justify-between gap-3 py-2">
               <span className="min-w-0">
@@ -279,6 +289,11 @@ function ReceiptDetail({ receipt, onClose }: { receipt: Receipt; onClose: () => 
                   {num(l.quantity)} × {eur(l.unit_price)}
                   {p ? ` · ${p.name}` : ''}
                 </span>
+                {p && (
+                  <button onClick={() => editPack(l)} className="text-xs font-medium text-emerald-800 dark:text-emerald-400">
+                    {pack > 1 ? `Envase de ${pack} uds · ${eur(l.unit_price / pack)}/ud` : 'Envase de 1 ud'} · cambiar
+                  </button>
+                )}
               </span>
               <span className="font-semibold tabular-nums">{eur(l.line_total)}</span>
             </li>

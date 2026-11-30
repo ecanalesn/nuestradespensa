@@ -2,7 +2,7 @@
  * Lectura de tickets: respuesta de Claude (JSON), texto de PDF o foto leída en el móvil (OCR).
  * Todo acaba en un borrador que se revisa antes de reponer la despensa.
  */
-import type { Alias, Data, Product, ReceiptSource } from './types';
+import type { Alias, Data, Favorite, Product, ReceiptSource } from './types';
 import { normalize, prettyName, round2, todayIso, toNumber, uuid } from './format';
 
 export interface ParsedLine {
@@ -29,6 +29,12 @@ export interface DraftLine extends ParsedLine {
   newName: string;
   newFamilyId: string | null;
   restock: boolean;
+  /** unidades por envase indicadas a mano; null = se deducen del texto */
+  pack_units?: number | null;
+  /** favorito que se enlaza con el producto nuevo que se crea desde esta línea */
+  favoriteId?: string | null;
+  /** tamaño de cada unidad puesto a mano («140 g»); null = se deduce del texto */
+  size?: string | null;
 }
 
 export interface Draft {
@@ -269,11 +275,16 @@ export function matchProduct(desc: string, products: Product[], aliases: Alias[]
     const p = products.find((x) => x.id === al.product_id);
     if (p) return p;
   }
-  const dt = key.split(' ').filter((t) => t.length >= 3 && !/^\d/.test(t));
+  return bestByName(desc, products);
+}
+
+/** Lo que mejor se parece al texto del ticket (null si nada se parece lo bastante) */
+function bestByName<T extends { name: string }>(desc: string, items: T[]): T | null {
+  const dt = aliasKey(desc).split(' ').filter((t) => t.length >= 3 && !/^\d/.test(t));
   if (!dt.length) return null;
-  let best: Product | null = null;
+  let best: T | null = null;
   let bestScore = 0;
-  for (const p of products) {
+  for (const p of items) {
     const pt = normalize(p.name).split(' ').filter((t) => t.length >= 3);
     if (!pt.length) continue;
     let hits = 0;
@@ -286,6 +297,17 @@ export function matchProduct(desc: string, products: Product[], aliases: Alias[]
   }
   return bestScore >= 0.5 ? best : null;
 }
+
+/** Favoritos de ese súper (o sin súper) que aún no tienen producto en la despensa */
+export function unlinkedFavorites(data: Pick<Data, 'favorites' | 'products'>, supermarketId: string | null) {
+  return data.favorites.filter(
+    (f) =>
+      (!f.product_id || !data.products.some((p) => p.id === f.product_id)) &&
+      (!f.supermarket_id || !supermarketId || f.supermarket_id === supermarketId),
+  );
+}
+
+export const matchFavorite = (desc: string, favorites: Favorite[]) => bestByName(desc, favorites);
 
 export function buildDraft(parsed: ParsedReceipt, data: Data, source: ReceiptSource, restockDefault: boolean): Draft {
   const sm = data.supermarkets.find((s) => parsed.supermarket && normalize(s.name) === normalize(parsed.supermarket))
@@ -300,13 +322,16 @@ export function buildDraft(parsed: ParsedReceipt, data: Data, source: ReceiptSou
     warning: parsed.warning,
     lines: parsed.lines.map((l) => {
       const p = l.line_total > 0 ? matchProduct(l.description, data.products, data.aliases) : null;
+      // si no está en la despensa pero es un favorito, el producto nuevo se crea con su nombre y queda enlazado
+      const fav = l.line_total > 0 && !p ? matchFavorite(l.description, unlinkedFavorites(data, sm?.id ?? null)) : null;
       return {
         ...l,
         key: uuid(),
         target: l.line_total <= 0 ? 'none' : p ? p.id : 'new',
-        newName: prettyName(l.description),
+        newName: fav ? fav.name : prettyName(l.description),
         newFamilyId: null,
         restock: l.line_total > 0,
+        favoriteId: fav?.id ?? null,
       };
     }),
   };

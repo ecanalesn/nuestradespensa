@@ -2,7 +2,7 @@ import { AlertTriangle, Minus, Pencil, Plus, ScanBarcode, ShoppingCart } from 'l
 import { db, useHousehold, useStore } from '../lib/store';
 import type { Product } from '../lib/types';
 import { conflicts, allergenLabel } from '../lib/allergens';
-import { isLow, needsBuying } from '../lib/logic';
+import { isLow, needsBuying, productPack, restockRule } from '../lib/logic';
 import { num } from '../lib/format';
 import { useUI } from './Main';
 import { Button, Sheet, Thumb, toast } from './ui';
@@ -14,6 +14,7 @@ export function ScanSheet({ product, onClose, onScanAgain }: { product: Product 
   const live = useStore((s) => s.data.products).find((p) => p.id === product?.id) ?? product;
   if (!live) return null;
   const warn = conflicts(live.allergens, household?.avoid_allergens);
+  const pack = productPack(live);
 
   const used = () => {
     db.adjustStock(live.id, -1);
@@ -29,7 +30,7 @@ export function ScanSheet({ product, onClose, onScanAgain }: { product: Product 
         <div className="min-w-0">
           <p className="text-lg font-bold leading-tight">{live.name}</p>
           <p className={`text-sm ${isLow(live) ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500'}`}>
-            {live.occasional ? 'Producto ocasional' : `En casa: ${num(live.stock)} · mínimo ${num(live.min_stock)}`}
+            {live.occasional ? 'Producto ocasional' : `En casa: ${num(live.stock)} · ${restockRule(live)}`}
           </p>
         </div>
       </div>
@@ -49,12 +50,12 @@ export function ScanSheet({ product, onClose, onScanAgain }: { product: Product 
             <Button
               variant="secondary"
               onClick={() => {
-                db.adjustStock(live.id, 1);
-                toast(`${live.name}: ${num(live.stock + 1)} en casa`);
+                db.adjustStock(live.id, pack);
+                toast(`${live.name}: ${num(live.stock + pack)} en casa`);
                 onClose();
               }}
             >
-              <Plus size={18} /> Sumar uno
+              <Plus size={18} /> {pack > 1 ? `Sumar un pack (+${pack})` : 'Sumar uno'}
             </Button>
           )}
           <Button

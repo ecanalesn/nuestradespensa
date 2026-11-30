@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { db, getState, useStore } from '../lib/store';
-import type { Product } from '../lib/types';
-import { aliasKey, emptyLine, type Draft, type DraftLine } from '../lib/receipt';
-import { byName, bySort } from '../lib/logic';
+import type { Favorite, Product } from '../lib/types';
+import { aliasKey, emptyLine, unlinkedFavorites, type Draft, type DraftLine } from '../lib/receipt';
+import { byName, bySort, defaultMin, detectPack, detectSize, fmtSize, productPack, productSize } from '../lib/logic';
 import { eur, normalize, round2, toNumber, uuid } from '../lib/format';
 import { Button, Field, Sheet, Toggle, inputCls, toast } from './ui';
 
@@ -13,12 +13,17 @@ export function TicketReview({ draft: initial, onClose }: { draft: Draft; onClos
   const products = useStore((s) => s.data.products);
   const families = useStore((s) => s.data.families);
   const supers = useStore((s) => s.data.supermarkets);
+  const favorites = useStore((s) => s.data.favorites);
   const [d, setD] = useState<Draft>(initial);
   const [restockAll, setRestockAll] = useState(initial.restock);
   const [totalTxt, setTotalTxt] = useState(String(initial.total || ''));
 
   const sortedProducts = useMemo(() => [...products].sort(byName), [products]);
   const sortedFamilies = useMemo(() => [...families].sort(bySort), [families]);
+  const freeFavorites = useMemo(
+    () => unlinkedFavorites({ favorites, products }, d.supermarketId).sort(byName),
+    [favorites, products, d.supermarketId],
+  );
   const sum = round2(d.lines.reduce((s, l) => s + (l.line_total || 0), 0));
   const total = toNumber(totalTxt, sum);
   const diff = round2(sum - total);
@@ -65,8 +70,14 @@ export function TicketReview({ draft: initial, onClose }: { draft: Draft; onClos
     let created = 0;
     for (const l of lines) {
       const qty = l.quantity > 0 ? l.quantity : 1;
-      // si va al peso (0,652 kg) cuenta como una unidad en la despensa
-      const units = Number.isInteger(qty) ? qty : 1;
+      const description = l.description.trim() || l.newName || 'Producto';
+      const target = products.find((x) => x.id === l.target);
+      const pack = effectivePack(l, target);
+      // tamaño de cada unidad: puesto a mano, el del texto o el del producto
+      const manualSize = detectSize(l.size);
+      const size = manualSize ?? detectSize(description) ?? (target ? productSize(target) : null);
+      // la despensa cuenta unidades: 2 packs de 6 = 12. Si va al peso (0,652 kg) cuenta como un envase
+      const units = (Number.isInteger(qty) ? qty : 1) * pack;
       const doRestock = restockAll && l.restock && l.target !== 'none';
       let productId: string | null = null;
 
@@ -85,13 +96,16 @@ export function TicketReview({ draft: initial, onClose }: { draft: Draft; onClos
             family_id: l.newFamilyId,
             supermarket_id: supermarketId,
             stock: doRestock ? units : 0,
-            min_stock: 1,
+            min_stock: defaultMin(pack),
             occasional: false,
             on_list: false,
             in_cart: false,
             buy_qty: null,
+            ...(pack > 1 ? { pack_units: pack } : {}),
+            ...(size ? { size: fmtSize(size) } : {}),
           } satisfies Product);
           if (doRestock) restocked++;
+          if (l.favoriteId) db.update('favorites', l.favoriteId, { product_id: productId });
         }
       } else if (l.target !== 'none') {
         productId = l.target;
@@ -103,15 +117,22 @@ export function TicketReview({ draft: initial, onClose }: { draft: Draft; onClos
         }
       }
 
+      // solo se guarda si no coincide con lo que se deduce del texto
+      const packCol = pack !== detectPack(description) ? pack : null;
+      // familia para el gasto: la del producto, la elegida para el nuevo o la de lo que no es de la despensa
+      const familyId = target ? target.family_id : l.newFamilyId;
       db.insert('receipt_lines', {
+        ...(familyId ? { family_id: familyId } : {}),
         id: uuid(),
         receipt_id: receiptId,
         household_id: hid,
         product_id: productId,
-        description: l.description.trim() || l.newName || 'Producto',
+        description,
         quantity: qty,
         unit_price: round2(l.unit_price || (l.line_total || 0) / qty),
         line_total: round2(l.line_total || 0),
+        ...(packCol ? { pack_units: packCol } : {}),
+        ...(manualSize ? { size: fmtSize(manualSize) } : {}),
       });
 
       // recuerda cómo aparece este producto en los tickets
@@ -203,6 +224,7 @@ export function TicketReview({ draft: initial, onClose }: { draft: Draft; onClos
               line={l}
               products={sortedProducts}
               families={sortedFamilies}
+              favorites={freeFavorites}
               restockAll={restockAll}
               onChange={(patch) => setLine(l.key, patch)}
               onRemove={() => setD({ ...d, lines: d.lines.filter((x) => x.key !== l.key) })}
@@ -217,16 +239,25 @@ export function TicketReview({ draft: initial, onClose }: { draft: Draft; onClos
   );
 }
 
+/** Unidades por envase de una línea: la puesta a mano, la del texto («6 ud.») o la del producto */
+function effectivePack(l: DraftLine, target?: Product) {
+  if (l.pack_units && l.pack_units > 0) return l.pack_units;
+  const detected = detectPack(l.description);
+  return detected > 1 ? detected : target ? productPack(target) : 1;
+}
+
 function LineEditor({
   line: l,
   products,
   families,
+  favorites,
   restockAll,
   onChange,
   onRemove,
 }: {
   line: DraftLine;
   products: Product[];
+  favorites: Favorite[];
   families: { id: string; name: string }[];
   restockAll: boolean;
   onChange: (p: Partial<DraftLine>) => void;
@@ -235,6 +266,10 @@ function LineEditor({
   const [qty, setQty] = useState(String(l.quantity));
   const [unit, setUnit] = useState(String(l.unit_price));
   const [amount, setAmount] = useState(String(l.line_total));
+  const [pack, setPack] = useState(l.pack_units ? String(l.pack_units) : '');
+  const [sizeTxt, setSizeTxt] = useState(l.size ?? '');
+  const target = products.find((x) => x.id === l.target);
+  const autoSize = detectSize(l.description) ?? (target ? productSize(target) : null);
   const small = `${inputCls} px-2 py-1.5 text-sm`;
 
   const recalc = (q: string, u: string) => {
@@ -300,11 +335,26 @@ function LineEditor({
       </div>
       <select
         className={`${small} mt-2`}
-        value={l.target}
-        onChange={(e) => onChange({ target: e.target.value, restock: e.target.value !== 'none' })}
+        value={l.target === 'new' && l.favoriteId ? `fav:${l.favoriteId}` : l.target}
+        onChange={(e) => {
+          const v = e.target.value;
+          const fav = v.startsWith('fav:') ? favorites.find((f) => f.id === v.slice(4)) : undefined;
+          if (fav) onChange({ target: 'new', favoriteId: fav.id, newName: fav.name, restock: true });
+          else onChange({ target: v, favoriteId: null, restock: v !== 'none' });
+        }}
       >
         <option value="new">➕ Crear producto nuevo</option>
         <option value="none">— No es de la despensa / descuento —</option>
+        {l.favoriteId && !favorites.some((f) => f.id === l.favoriteId) && <option value={`fav:${l.favoriteId}`}>⭐ {l.newName}</option>}
+        {!!favorites.length && (
+          <optgroup label="Favoritos (crea el producto y los enlaza)">
+            {favorites.map((f) => (
+              <option key={f.id} value={`fav:${f.id}`}>
+                ⭐ {f.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
         <optgroup label="Tus productos">
           {products.map((p) => (
             <option key={p.id} value={p.id}>
@@ -313,6 +363,51 @@ function LineEditor({
           ))}
         </optgroup>
       </select>
+      {l.target !== 'none' && (
+        <label className="mt-2 flex items-center gap-2 text-xs text-zinc-500">
+          Unidades por envase
+          <input
+            className={`${small} w-16`}
+            inputMode="numeric"
+            value={pack}
+            placeholder={String(effectivePack({ ...l, pack_units: null }, products.find((x) => x.id === l.target)))}
+            onChange={(e) => {
+              setPack(e.target.value);
+              const n = Math.round(toNumber(e.target.value, 0));
+              onChange({ pack_units: n > 0 ? n : null });
+            }}
+          />
+          <span>pack de 6 = 6</span>
+        </label>
+      )}
+      {l.target !== 'none' && (
+        <label className="mt-2 flex items-center gap-2 text-xs text-zinc-500">
+          Tamaño de cada una
+          <input
+            className={`${small} w-24`}
+            value={sizeTxt}
+            placeholder={autoSize ? fmtSize(autoSize) : '140 g, 1 l'}
+            onChange={(e) => {
+              setSizeTxt(e.target.value);
+              onChange({ size: e.target.value.trim() || null });
+            }}
+          />
+          <span>{sizeTxt.trim() && !detectSize(sizeTxt) ? 'con su medida: 140 g, 1 l' : 'para comparar por kilo o litro'}</span>
+        </label>
+      )}
+      {l.target === 'none' && l.line_total > 0 && (
+        <select className={`${small} mt-2`} value={l.newFamilyId ?? ''} onChange={(e) => onChange({ newFamilyId: e.target.value || null })}>
+          <option value="">Familia para el gasto (opcional)</option>
+          {families.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {l.target === 'new' && l.favoriteId && (
+        <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">⭐ Es de tus favoritos: el producto nuevo quedará enlazado y verás su precio allí.</p>
+      )}
       {l.target === 'new' && (
         <div className="mt-2 grid grid-cols-2 gap-2">
           <input className={small} value={l.newName} placeholder="Nombre del producto" onChange={(e) => onChange({ newName: e.target.value })} />

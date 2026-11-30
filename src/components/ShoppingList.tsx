@@ -1,13 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Check, ListChecks, Plus, ScanBarcode, Search, TrendingDown } from 'lucide-react';
+import { Check, ListChecks, Plus, ScanBarcode, Search, Star, TrendingDown } from 'lucide-react';
 import { db, useStore } from '../lib/store';
 import type { Product } from '../lib/types';
 import {
   buildPriceIndex,
+  buyLabel,
   buyQty,
+  productPack,
   bySort,
   byName,
   cheapest,
+  fmtPrice,
+  priceScale,
   groupByFamily,
   matchesSearch,
   needsBuying,
@@ -15,23 +19,51 @@ import {
   type PricePoint,
 } from '../lib/logic';
 import { eur, num, uuid } from '../lib/format';
+import { Favorites } from './Favorites';
 import { useUI } from './Main';
 import { Button, Empty, Sheet, Thumb, cardCls, inputCls, toast, usePersisted } from './ui';
 
 export const LAST_FINISH_KEY = 'last-finish';
 
 export function ShoppingList() {
+  const [view, setView] = usePersisted<'list' | 'fav'>('list-view', 'list');
+  const favCount = useStore((s) => s.data.favorites.length);
+  return (
+    <div className="space-y-3">
+      <div className="flex rounded-xl bg-zinc-200/70 p-1 text-sm font-semibold dark:bg-zinc-800">
+        {(
+          [
+            ['list', 'Lista', ListChecks],
+            ['fav', `Favoritos${favCount ? ` · ${favCount}` : ''}`, Star],
+          ] as const
+        ).map(([k, label, Icon]) => (
+          <button
+            key={k}
+            onClick={() => setView(k)}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 ${view === k ? 'bg-white shadow-sm dark:bg-zinc-700' : 'text-zinc-500'}`}
+          >
+            <Icon size={16} /> {label}
+          </button>
+        ))}
+      </div>
+      {view === 'fav' ? <Favorites /> : <ListView />}
+    </div>
+  );
+}
+
+function ListView() {
   const ui = useUI();
   const products = useStore((s) => s.data.products);
   const families = useStore((s) => s.data.families);
   const supers = useStore((s) => s.data.supermarkets);
   const receipts = useStore((s) => s.data.receipts);
   const lines = useStore((s) => s.data.lines);
+  const notes = useStore((s) => s.data.priceNotes);
   const [groupBy, setGroupBy] = usePersisted<'super' | 'cheap'>('list-group', 'super');
   const [adding, setAdding] = useState(false);
   const [finishing, setFinishing] = useState(false);
 
-  const prices = useMemo(() => buildPriceIndex(receipts, lines), [receipts, lines]);
+  const prices = useMemo(() => buildPriceIndex(receipts, lines, notes, products), [receipts, lines, notes, products]);
   const items = useMemo(() => products.filter(needsBuying).sort(byName), [products]);
   const inCart = items.filter((p) => p.in_cart);
 
@@ -147,6 +179,7 @@ function ListRow({ p, points, groupSuper }: { p: Product; points?: PricePoint[];
   const supers = useStore((s) => s.data.supermarkets);
   const best = cheapest(points);
   const last = points?.[points.length - 1];
+  const scale = priceScale(points);
   return (
     <li className={`flex items-center gap-3 px-4 py-2.5 ${p.in_cart ? 'opacity-55' : ''}`}>
       <button
@@ -163,10 +196,10 @@ function ListRow({ p, points, groupSuper }: { p: Product; points?: PricePoint[];
         <span className="block text-xs text-zinc-500">
           {best && best.supermarketId !== groupSuper ? (
             <span className="font-medium text-emerald-700 dark:text-emerald-400">
-              <TrendingDown size={12} className="inline" /> Más barato en {superName(supers, best.supermarketId)} · {eur(best.price)}
+              <TrendingDown size={12} className="inline" /> Más barato en {superName(supers, best.supermarketId)} · {fmtPrice(best.price, scale)}
             </span>
           ) : last ? (
-            `Último: ${eur(last.unit)}`
+            `Último: ${fmtPrice(last.unit, scale)}`
           ) : p.occasional ? (
             'Ocasional'
           ) : (
@@ -174,7 +207,7 @@ function ListRow({ p, points, groupSuper }: { p: Product; points?: PricePoint[];
           )}
         </span>
       </button>
-      <span className="text-sm font-bold text-zinc-600 tabular-nums dark:text-zinc-300">×{num(buyQty(p))}</span>
+      <span className="text-right text-sm font-bold text-zinc-600 tabular-nums dark:text-zinc-300">{buyLabel(p)}</span>
       <button onClick={() => ui.openProduct(p)} aria-label="Editar">
         <Thumb product={p} size={36} />
       </button>
@@ -188,7 +221,7 @@ function FinishSheet({ items, onClose }: { items: Product[]; onClose: () => void
 
   function finish(restock: boolean) {
     for (const p of items) {
-      if (restock && !p.occasional) db.adjustStock(p.id, qty[p.id] ?? 1);
+      if (restock && !p.occasional) db.adjustStock(p.id, (qty[p.id] ?? 1) * productPack(p));
       db.updateProduct(p.id, { in_cart: false, on_list: false, buy_qty: null });
     }
     if (restock) {
@@ -219,7 +252,14 @@ function FinishSheet({ items, onClose }: { items: Product[]; onClose: () => void
       <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
         {items.map((p) => (
           <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-            <span className="truncate">{p.name}</span>
+            <span className="min-w-0">
+              <span className="block truncate">{p.name}</span>
+              {!p.occasional && productPack(p) > 1 && (
+                <span className="block text-xs text-zinc-500">
+                  Packs de {productPack(p)}: suma {num((qty[p.id] ?? 1) * productPack(p))} unidades
+                </span>
+              )}
+            </span>
             {p.occasional ? (
               <span className="text-sm text-zinc-500">ocasional</span>
             ) : (

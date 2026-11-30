@@ -3,7 +3,7 @@ import { BarChart3, Trash2 } from 'lucide-react';
 import { db, getState, useStore } from '../lib/store';
 import type { Product } from '../lib/types';
 import { ALLERGENS } from '../lib/allergens';
-import { bySort, buyQty } from '../lib/logic';
+import { bySort, buyQty, defaultMin, detectSize, fmtSize, productPack } from '../lib/logic';
 import { toNumber, uuid } from '../lib/format';
 import { useUI } from './Main';
 import { Button, Field, Sheet, Thumb, Toggle, inputCls, toast } from './ui';
@@ -43,6 +43,10 @@ export function ProductForm({
   const [stockTxt, setStockTxt] = useState(String(p.stock));
   const [minTxt, setMinTxt] = useState(String(p.min_stock));
   const [qtyTxt, setQtyTxt] = useState(p.buy_qty == null ? '' : String(p.buy_qty));
+  const [packTxt, setPackTxt] = useState(String(productPack(p)));
+  const [sizeTxt, setSizeTxt] = useState(p.size ?? '');
+  const sizeFromName = detectSize(p.name);
+  const pack = Math.max(1, Math.round(toNumber(packTxt, 1)));
   const set = (patch: Partial<Product>) => setP((x) => ({ ...x, ...patch }));
 
   const sortedFamilies = useMemo(() => [...families].sort(bySort), [families]);
@@ -59,6 +63,13 @@ export function ProductForm({
       min_stock: Math.max(0, toNumber(minTxt, 0)),
       buy_qty: qtyTxt.trim() ? Math.max(1, toNumber(qtyTxt, 1)) : null,
     };
+    // solo se envía si es un pack o si ya tenía valor (así funciona aunque falte la columna en Supabase)
+    if (pack > 1 || existing?.pack_units != null) row.pack_units = pack;
+    else delete row.pack_units;
+    const size = detectSize(sizeTxt);
+    if (size) row.size = fmtSize(size);
+    else if (existing?.size) row.size = null;
+    else delete row.size;
     if (addToCart && isNew) {
       row.on_list = true;
       row.in_cart = true;
@@ -79,7 +90,7 @@ export function ProductForm({
 
   function remove() {
     if (!existing || !confirm(`¿Borrar «${existing.name}»? Su historial de precios se conserva sin producto.`)) return;
-    db.remove('products', { id: existing.id });
+    db.removeProduct(existing);
     toast('Producto borrado');
     onClose();
   }
@@ -150,17 +161,50 @@ export function ProductForm({
         />
 
         {!p.occasional && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="En casa ahora">
-              <input className={inputCls} inputMode="decimal" value={stockTxt} onChange={(e) => setStockTxt(e.target.value)} />
+          <>
+            <Field label="Unidades por envase" hint="Leche en pack de 6 = 6. Si se compra suelto, 1.">
+              <input
+                className={inputCls}
+                inputMode="numeric"
+                value={packTxt}
+                onChange={(e) => {
+                  const next = Math.max(1, Math.round(toNumber(e.target.value, 1)));
+                  // si el mínimo era el de por defecto, se ajusta al nuevo envase
+                  if (toNumber(minTxt, 0) === defaultMin(pack)) setMinTxt(String(defaultMin(next)));
+                  setPackTxt(e.target.value);
+                }}
+              />
             </Field>
-            <Field label="Mínimo" hint="Por debajo, va a la lista.">
-              <input className={inputCls} inputMode="decimal" value={minTxt} onChange={(e) => setMinTxt(e.target.value)} />
+            <Field
+              label="Tamaño de cada unidad"
+              hint={
+                sizeTxt.trim() && !detectSize(sizeTxt)
+                  ? 'Escríbelo con su medida: 140 g, 1 l, 330 ml…'
+                  : 'Para comparar precios por kilo o litro.'
+              }
+            >
+              <input
+                className={inputCls}
+                value={sizeTxt}
+                onChange={(e) => setSizeTxt(e.target.value)}
+                placeholder={sizeFromName ? `${fmtSize(sizeFromName)} (según el nombre)` : '140 g, 1 l…'}
+              />
             </Field>
-          </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="En casa ahora" hint="En unidades.">
+                <input className={inputCls} inputMode="decimal" value={stockTxt} onChange={(e) => setStockTxt(e.target.value)} />
+              </Field>
+              <Field label="Mínimo" hint={`Con menos de ${toNumber(minTxt, 0)}, va a la lista.`}>
+                <input className={inputCls} inputMode="decimal" value={minTxt} onChange={(e) => setMinTxt(e.target.value)} />
+              </Field>
+            </div>
+          </>
         )}
 
-        <Field label="Cantidad a comprar" hint={`Vacío = automático (ahora ${buyQty({ ...p, stock: toNumber(stockTxt, 0), min_stock: toNumber(minTxt, 0), buy_qty: null })}).`}>
+        <Field
+          label={pack > 1 ? 'Packs a comprar' : 'Cantidad a comprar'}
+          hint={`Vacío = automático (ahora ${buyQty({ ...p, pack_units: pack, stock: toNumber(stockTxt, 0), min_stock: toNumber(minTxt, 0), buy_qty: null })}).`}
+        >
           <input className={inputCls} inputMode="decimal" value={qtyTxt} onChange={(e) => setQtyTxt(e.target.value)} placeholder="Automática" />
         </Field>
 

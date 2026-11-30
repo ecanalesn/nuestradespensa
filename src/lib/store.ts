@@ -18,7 +18,9 @@ export type TableName =
   | 'products'
   | 'receipts'
   | 'receipt_lines'
-  | 'product_aliases';
+  | 'product_aliases'
+  | 'favorites'
+  | 'price_notes';
 
 const TABLES: TableName[] = [
   'households',
@@ -29,7 +31,12 @@ const TABLES: TableName[] = [
   'receipts',
   'receipt_lines',
   'product_aliases',
+  'favorites',
+  'price_notes',
 ];
+
+/** Tablas añadidas después: si aún no existen en Supabase, la app sigue funcionando sin ellas */
+const OPTIONAL = new Set<TableName>(['favorites', 'price_notes']);
 
 const KEY: Record<TableName, keyof Data> = {
   households: 'households',
@@ -40,6 +47,8 @@ const KEY: Record<TableName, keyof Data> = {
   receipts: 'receipts',
   receipt_lines: 'lines',
   product_aliases: 'aliases',
+  favorites: 'favorites',
+  price_notes: 'priceNotes',
 };
 
 const CONFLICT: Partial<Record<TableName, string>> = {
@@ -75,6 +84,8 @@ const emptyData = (): Data => ({
   receipts: [],
   lines: [],
   aliases: [],
+  favorites: [],
+  priceNotes: [],
 });
 
 let state: State = {
@@ -182,6 +193,11 @@ export const db = {
     if (!delta) return;
     enqueue({ kind: 'rpc', fn: 'adjust_stock', args: { p_product: productId, p_delta: delta } });
   },
+  /** Borra un producto; sus líneas de ticket guardan antes su familia para que el gasto siga contando en ella */
+  removeProduct(p: Pick<Product, 'id' | 'family_id'>) {
+    if (p.family_id) enqueue({ kind: 'update', table: 'receipt_lines', match: { product_id: p.id }, patch: { family_id: p.family_id } });
+    enqueue({ kind: 'delete', table: 'products', match: { id: p.id } });
+  },
   updateProduct(id: string, patch: Partial<Product>) {
     enqueue({ kind: 'update', table: 'products', match: { id }, patch });
   },
@@ -256,6 +272,10 @@ async function fetchTable(table: TableName, hid: string): Promise<Row[]> {
   const all: Row[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from(table).select('*').eq(col, hid).range(from, from + 999);
+    if (error && OPTIONAL.has(table) && !isNetworkError(error)) {
+      console.warn(`Falta la tabla ${table} en Supabase: ejecuta supabase/schema.sql`);
+      return [];
+    }
     if (error) throw error;
     all.push(...data);
     if (data.length < 1000) break;

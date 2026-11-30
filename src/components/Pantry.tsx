@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ChevronDown, Package, Plus, Search, ShoppingCart, Sparkles } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Package, Plus, Search, ShoppingCart, Sparkles, Trash2 } from 'lucide-react';
 import { db, useHousehold, useStore } from '../lib/store';
 import type { Product } from '../lib/types';
-import { byName, groupByFamily, isLow, matchesSearch, needsBuying } from '../lib/logic';
+import { byName, groupByFamily, isLow, matchesSearch, needsBuying, productPack, restockRule } from '../lib/logic';
 import { conflicts } from '../lib/allergens';
 import { num } from '../lib/format';
 import { useUI } from './Main';
-import { Button, Empty, Stepper, Thumb, cardCls, inputCls, toast, usePersisted } from './ui';
+import { Button, Empty, Sheet, Stepper, Thumb, cardCls, inputCls, toast, usePersisted } from './ui';
 
 export function Pantry() {
   const ui = useUI();
@@ -115,21 +115,65 @@ function Warn({ p }: { p: Product }) {
 function ProductRow({ p }: { p: Product }) {
   const ui = useUI();
   const low = isLow(p);
+  const [dropping, setDropping] = useState(false);
   return (
     <li className="flex items-center gap-3 px-4 py-2.5">
-      <button onClick={() => ui.openProduct(p)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+      <button onClick={() => ui.openProduct(p)} className="shrink-0" aria-label={`Editar ${p.name}`}>
         <Thumb product={p} />
-        <span className="min-w-0">
-          <span className="block truncate font-medium">
-            {p.name} <Warn p={p} />
-          </span>
-          <span className={`block text-xs ${low ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-zinc-500'}`}>
-            {low ? `En la lista · mínimo ${num(p.min_stock)}` : `Mínimo ${num(p.min_stock)}`}
-          </span>
-        </span>
       </button>
+      <div className="min-w-0 flex-1">
+        <button onClick={() => ui.openProduct(p)} className="block w-full truncate text-left font-medium">
+          {p.name} <Warn p={p} />
+        </button>
+        <span className={`text-xs ${low ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-zinc-500'}`}>
+          {productPack(p) > 1 ? `Pack de ${productPack(p)} · ` : ''}
+          {low ? 'En la lista' : restockRule(p)}
+        </span>
+        {low && (
+          <button onClick={() => setDropping(true)} className="ml-2 text-xs font-semibold text-zinc-500 underline underline-offset-2">
+            No reponer
+          </button>
+        )}
+      </div>
       <Stepper value={num(p.stock)} low={low} onMinus={() => db.adjustStock(p.id, -1)} onPlus={() => db.adjustStock(p.id, 1)} />
+      {dropping && <DropSheet p={p} onClose={() => setDropping(false)} />}
     </li>
+  );
+}
+
+/** Algo que se ha acabado y no se quiere volver a comprar */
+function DropSheet({ p, onClose }: { p: Product; onClose: () => void }) {
+  return (
+    <Sheet open onClose={onClose} title={`No reponer «${p.name}»`}>
+      <div className="space-y-2">
+        <p className="mb-3 text-sm text-zinc-500">Sale de la lista de la compra. Su historial de precios se conserva.</p>
+        <Button
+          variant="danger"
+          className="w-full justify-start"
+          onClick={() => {
+            db.removeProduct(p);
+            toast(`${p.name} borrado`);
+            onClose();
+          }}
+        >
+          <Trash2 size={18} /> Borrarlo de la despensa
+        </Button>
+        <Button
+          variant="secondary"
+          className="w-full justify-start"
+          onClick={() => {
+            db.updateProduct(p.id, { occasional: true, on_list: false, in_cart: false, buy_qty: null });
+            toast(`${p.name} pasa a ocasionales`);
+            onClose();
+          }}
+        >
+          <Sparkles size={18} /> Pasarlo a ocasionales (para comprarlo alguna vez)
+        </Button>
+        <Button variant="ghost" className="w-full" onClick={onClose}>
+          Cancelar
+        </Button>
+      </div>
+    </Sheet>
   );
 }
 
