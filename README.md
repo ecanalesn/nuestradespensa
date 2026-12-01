@@ -168,4 +168,4 @@ Para instalarla en el móvil: en Android, **Chrome → ⋮ → Instalar aplicaci
 
 ---
 
-**Desarrollado por:** Estefanía Canales  **Fecha:** 30/07/2026
+**Desarrollado por:** Estefanía Canales  **Fecha:** 26/11/2026
