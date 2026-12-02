@@ -14,7 +14,7 @@ export function getTheme(): ThemeMode {
 export function applyTheme(mode: ThemeMode = getTheme()) {
   const dark = mode === 'dark' || (mode === 'system' && media.matches);
   document.documentElement.classList.toggle('dark', dark);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#09090b' : '#15803d');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f0e0c' : '#2f6650');
 }
 
 export function setTheme(mode: ThemeMode) {

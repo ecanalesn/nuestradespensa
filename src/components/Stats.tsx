@@ -118,7 +118,7 @@ function Spending() {
       else if (l.line_total < 0) discounts += l.line_total;
     }
     const rows = [...m.entries()]
-      .map(([id, total]) => ({ name: families.find((f) => f.id === id)!.name, color: '#059669', total }))
+      .map(([id, total]) => ({ name: families.find((f) => f.id === id)!.name, color: '#437f64', total }))
       .filter((x) => Math.abs(x.total) > 0.004)
       .sort((a, b) => b.total - a.total);
     return { rows, discounts };
@@ -143,7 +143,7 @@ function Spending() {
               <Bar
                 dataKey="total"
                 radius={[6, 6, 0, 0]}
-                fill="#15803d"
+                fill="#2f6650"
                 onClick={(d: any) => d?.key && setMonth(d.key)}
                 style={{ cursor: 'pointer' }}
               />

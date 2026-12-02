@@ -2,6 +2,34 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Colores del logo (public/icon.svg): verdes de la casa y la estantería y crema
+   del azulejo. Sustituyen a los emerald y zinc de Tailwind en toda la app. */
+@theme {
+  --color-emerald-50: #f1f7f2;
+  --color-emerald-100: #ddeee2;
+  --color-emerald-200: #c3e0cc;
+  --color-emerald-300: #a9cfb4;
+  --color-emerald-400: #80b696;
+  --color-emerald-500: #5a9a7a;
+  --color-emerald-600: #437f64;
+  --color-emerald-700: #2f6650;
+  --color-emerald-800: #275443;
+  --color-emerald-900: #1f4436;
+  --color-emerald-950: #11271f;
+
+  --color-zinc-50: #fbf8ef;
+  --color-zinc-100: #f2ede1;
+  --color-zinc-200: #e3d8c0;
+  --color-zinc-300: #d3c8b2;
+  --color-zinc-400: #a8a08f;
+  --color-zinc-500: #7a7365;
+  --color-zinc-600: #5c564b;
+  --color-zinc-700: #45403a;
+  --color-zinc-800: #2c2925;
+  --color-zinc-900: #1d1b18;
+  --color-zinc-950: #0f0e0c;
+}
+
 :root {
   color-scheme: light;
   -webkit-tap-highlight-color: transparent;
@@ -12,11 +40,11 @@
 
 html,
 body {
-  background: #f4f7f2;
+  background: #f4eedf;
   overscroll-behavior-y: none;
 }
 :root.dark body {
-  background: #09090b;
+  background: #0f0e0c;
 }
 
 body {
