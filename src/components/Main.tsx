@@ -150,7 +150,16 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session 
       <div className="min-h-dvh text-zinc-900 dark:text-zinc-100">
         <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-[#f4eedf]/90 pt-[env(safe-area-inset-top)] backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
           <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2 px-4">
-            <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-3">
+              {/* El logo lleva siempre a la despensa, como la página de inicio */}
+              <button
+                type="button"
+                onClick={() => setTab('pantry')}
+                aria-label="Ir a la despensa"
+                className="shrink-0 rounded-xl transition active:scale-95"
+              >
+                <img src="/icon.svg" alt="" className="h-9 w-9 rounded-xl shadow-sm" />
+              </button>
               <h1 className="truncate text-xl font-extrabold tracking-tight">{TITLES[tab]}</h1>
             </div>
             <div className="flex items-center">
