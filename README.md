@@ -11,7 +11,7 @@
 
 **App web instalable para llevar la despensa, la lista de la compra y el gasto de una casa, compartida entre varios móviles y usable sin conexión.**
 
-🌐 **Demo:** [nuestradespensa.onrender.com](https://nuestradespensa.onrender.com)
+🌐 **Demo:** [nuestradespensa.onrender.com](https://nuestradespensa.onrender.com) · pulsa **«Probar sin cuenta»** para ver una despensa de ejemplo sin registrarte (los cambios no se guardan).
 
 ---
 

@@ -5,10 +5,18 @@ import { Login, NewPassword } from './components/Login';
 import { HouseholdSetup } from './components/HouseholdSetup';
 import { Main } from './components/Main';
 import { Toaster } from './components/ui';
+import { DEMO_HID, isDemoActive, setDemoActive } from './lib/demo';
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [recovery, setRecovery] = useState(false);
+  const [demo, setDemo] = useState(isDemoActive);
+
+  const toggleDemo = (on: boolean) => {
+    setDemoActive(on);
+    sessionStorage.removeItem('tab');
+    setDemo(on);
+  };
 
   useEffect(() => {
     if (!isConfigured) return;
@@ -20,6 +28,13 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  if (demo)
+    return (
+      <>
+        <Main hid={DEMO_HID} session={null} onLeave={() => toggleDemo(false)} />
+        <Toaster />
+      </>
+    );
   if (!isConfigured) return <NotConfigured />;
   return (
     <>
@@ -30,7 +45,7 @@ export default function App() {
       ) : session ? (
         <Authed session={session} />
       ) : (
-        <Login />
+        <Login onDemo={() => toggleDemo(true)} />
       )}
       <Toaster />
     </>

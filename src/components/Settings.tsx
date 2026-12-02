@@ -35,6 +35,7 @@ export function Settings() {
   }
 
   async function leave() {
+    if (ui.demo) return ui.leave();
     if (!confirm('¿Salir de este hogar? Dejarás de ver su despensa. Si compartís la misma cuenta, saldréis los dos.')) return;
     const { error } = await supabase.from('household_members').delete().eq('household_id', household!.id).eq('user_id', ui.userId);
     if (error) return toast('No se ha podido salir: ' + error.message);
@@ -181,15 +182,26 @@ export function Settings() {
 
       <Section title="Cuenta">
         <div className="space-y-2 p-4">
-          <p className="text-sm text-zinc-500">{ui.email}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => supabase.auth.signOut({ scope: 'local' })}>
-              <LogOut size={16} /> Cerrar sesión
-            </Button>
-            <Button variant="danger" onClick={leave}>
-              Salir del hogar
-            </Button>
-          </div>
+          {ui.demo ? (
+            <>
+              <p className="text-sm text-zinc-500">Estás en el modo demo: al salir se borra la despensa de ejemplo.</p>
+              <Button variant="secondary" onClick={ui.leave}>
+                <LogOut size={16} /> Salir de la demo
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-zinc-500">{ui.email}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => supabase.auth.signOut({ scope: 'local' })}>
+                  <LogOut size={16} /> Cerrar sesión
+                </Button>
+                <Button variant="danger" onClick={leave}>
+                  Salir del hogar
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </Section>
       <p className="text-center text-xs text-zinc-400">NuestraDespensa 1.0 · Datos de productos: Open Food Facts</p>

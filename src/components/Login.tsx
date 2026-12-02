@@ -5,7 +5,7 @@ import { Button, Field, inputCls } from './ui';
 
 type Mode = 'login' | 'signup' | 'reset';
 
-export function Login() {
+export function Login({ onDemo }: { onDemo: () => void }) {
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -132,6 +132,15 @@ export function Login() {
           )
         )}
       </div>
+
+      {mode !== 'reset' && (
+        <div className="mt-6 border-t border-zinc-200 pt-6 text-center dark:border-zinc-800">
+          <Button variant="secondary" className="w-full" onClick={onDemo}>
+            Probar sin cuenta
+          </Button>
+          <p className="mt-2 text-xs text-zinc-500">Una despensa de ejemplo. Los cambios no se guardan.</p>
+        </div>
+      )}
 
       {info && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">{info}</p>}
       {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300">{error}</p>}

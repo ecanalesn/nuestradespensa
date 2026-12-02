@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { BarChart3, CloudOff, ReceiptEuro, ListChecks, Package, RefreshCw, ScanBarcode, Settings as SettingsIcon } from 'lucide-react';
-import { getState, startStore, stopStore, useStore, db } from '../lib/store';
+import { getState, startDemo, startStore, stopStore, useStore, db } from '../lib/store';
+import { demoData } from '../lib/demo';
 import type { Product } from '../lib/types';
 import { needsBuying } from '../lib/logic';
 import { lookupBarcode, guessFamily, type OffProduct } from '../lib/openfoodfacts';
@@ -29,6 +30,8 @@ interface UI {
   userId: string;
   email: string;
   leave: () => void;
+  /** despensa de ejemplo sin cuenta: nada se guarda */
+  demo: boolean;
 }
 
 const UICtx = createContext<UI | null>(null);
@@ -42,7 +45,9 @@ const TITLES: Record<Tab, string> = {
   settings: 'Ajustes',
 };
 
-export function Main({ hid, session, onLeave }: { hid: string; session: Session; onLeave: () => void }) {
+/** session null = modo demo */
+export function Main({ hid, session, onLeave }: { hid: string; session: Session | null; onLeave: () => void }) {
+  const demo = session === null;
   const [tab, setTabState] = useState<Tab>(() => (sessionStorage.getItem('tab') as Tab) || 'pantry');
   const [scanMode, setScanMode] = useState<ScanMode | null>(null);
   const [form, setForm] = useState<{ initial: Partial<Product>; addToCart?: boolean } | null>(null);
@@ -55,9 +60,10 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session;
   const household = useStore((s) => s.data.households[0]);
 
   useEffect(() => {
-    void startStore(hid);
+    if (demo) startDemo(hid, demoData());
+    else void startStore(hid);
     return () => stopStore();
-  }, [hid]);
+  }, [hid, demo]);
 
   const setTab = useCallback((t: Tab) => {
     if (t !== 'stats') setStatsProduct(null);
@@ -131,11 +137,12 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session;
         setTab('stats');
       },
       statsProduct,
-      userId: session.user.id,
-      email: session.user.email ?? '',
+      userId: session?.user.id ?? 'demo-user',
+      email: session?.user.email ?? '',
       leave: onLeave,
+      demo,
     }),
-    [tab, setTab, statsProduct, session, onLeave],
+    [tab, setTab, statsProduct, session, onLeave, demo],
   );
 
   return (
@@ -157,6 +164,14 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session;
               </IconButton>
             </div>
           </div>
+          {demo && (
+            <div className="flex items-center justify-center gap-3 bg-emerald-700 px-4 py-1.5 text-xs font-medium text-white">
+              <span>Modo demo: los cambios no se guardan</span>
+              <button type="button" onClick={onLeave} className="rounded-full bg-white/20 px-2.5 py-0.5 font-semibold active:bg-white/30">
+                Salir
+              </button>
+            </div>
+          )}
         </header>
 
         <main className="mx-auto max-w-2xl px-4 pt-4 pb-32">

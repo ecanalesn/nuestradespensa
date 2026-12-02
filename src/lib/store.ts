@@ -99,6 +99,9 @@ let state: State = {
   lastError: null,
 };
 
+/** En modo demo los cambios se quedan en memoria: sin cola, sin copia en el móvil y sin Supabase */
+let demo = false;
+
 const listeners = new Set<() => void>();
 function setState(patch: Partial<State>) {
   state = { ...state, ...patch };
@@ -168,6 +171,10 @@ function applyLocal(op: Op, data: Data): Data {
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 function enqueue(op: Op) {
+  if (demo) {
+    setState({ data: applyLocal(op, state.data) });
+    return;
+  }
   setState({ data: applyLocal(op, state.data), outbox: [...state.outbox, op] });
   scheduleSave();
   saveOutbox();
@@ -238,7 +245,7 @@ async function runOp(op: Op) {
 
 let flushing = false;
 async function flush() {
-  if (flushing || !navigator.onLine || !state.hid) return;
+  if (demo || flushing || !navigator.onLine || !state.hid) return;
   flushing = true;
   setState({ syncing: true });
   try {
@@ -288,7 +295,7 @@ export function refreshAll(): Promise<void> {
   if (refreshing) return refreshing;
   refreshing = (async () => {
     const hid = state.hid;
-    if (!hid || !navigator.onLine) return;
+    if (demo || !hid || !navigator.onLine) return;
     await flush();
     try {
       const results = await Promise.all(TABLES.map((t) => fetchTable(t, hid)));
@@ -374,8 +381,17 @@ export async function startStore(hid: string) {
   setState({ loaded: true });
 }
 
+/** Arranca con datos de ejemplo, sin conexión con Supabase */
+export function startDemo(hid: string, data: Data) {
+  stopStore();
+  demo = true;
+  setupWindowListeners();
+  setState({ hid, data, outbox: [], loaded: true, lastSync: Date.now(), lastError: null });
+}
+
 export function stopStore() {
   generation++;
+  demo = false;
   if (channel) {
     void supabase.removeChannel(channel);
     channel = null;
