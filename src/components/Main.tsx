@@ -160,7 +160,10 @@ export function Main({ hid, session, onLeave }: { hid: string; session: Session 
               >
                 <img src="/icon.svg" alt="" className="h-9 w-9 rounded-xl shadow-sm" />
               </button>
-              <h1 className="truncate text-xl font-extrabold tracking-tight">{TITLES[tab]}</h1>
+              <div className="min-w-0 leading-tight">
+                <p className="truncate text-lg font-extrabold tracking-tight text-emerald-800 dark:text-emerald-300">NuestraDespensa</p>
+                <h1 className="truncate text-xs font-semibold text-zinc-500">{TITLES[tab]}</h1>
+              </div>
             </div>
             <div className="flex items-center">
               <SyncBadge />
